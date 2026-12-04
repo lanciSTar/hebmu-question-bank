@@ -613,6 +613,7 @@ body[data-view="practice"] #dustBg{opacity:.9}
 }
 .rail-open svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
 .rail-scrim{display:none}
+/* 注意：.rail-scrim 必须留在 .layout 内，才能和 .rail 共享层叠上下文；放到 body 下会盖住抽屉。 */
 
 @media (max-width:760px){
   .layout{grid-template-columns:1fr}
