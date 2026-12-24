@@ -6,6 +6,17 @@ window.__startDrill = function (ARG_BANK) {
   const COURSES = Array.isArray(BANK.courses) && BANK.courses.length
     ? BANK.courses
     : [{ id: 'main', name: '题库', chapters: BANK.chapters || [], groups: BANK.groups || {}, questions: BANK.questions || [] }];
+  // 题库打印：在 app 启动时暴露当前题库副本（print.js 读取它，不依赖闭包）；题库切换/重载时同步更新
+  try {
+    const pb = COURSES[0] || {};
+    window.__JY_PRINT_BANK__ = {
+      id: pb.id || 'main',
+      name: pb.name || '题库',
+      chapters: pb.chapters || [],
+      questions: pb.questions || []
+    };
+    window.dispatchEvent(new CustomEvent('jy-bank-ready'));
+  } catch (e) {}
   const BUILD = window.__BUILD__ || 'dev';
   const KEY = 'epi-trainer-v2:' + BUILD;
   const THEMES = [['ink','墨'],['night','夜'],['sea','海']];

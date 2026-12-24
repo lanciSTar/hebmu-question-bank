@@ -1,0 +1,125 @@
+/* 题库打印增强：屏幕 UI 全部沿用论坛主题变量（--paper/--ink/--ink-2/--ink-3/--line/--line-2/--accent/--accent-soft/--accent-ink/--r/--sans），
+ * 答题卡入口与预览按钮复用 .sheet-pg（与答题卡分页按钮同一套皮肤）；只有 @media print 为了保证纸张可读性强制白底黑字。
+ * 由 scripts/build_study_frame.mjs 注入；不修改只读题库 app.css。 */
+
+/* ---------- 答题卡里的打印栏（与答题卡分页条同一风格） ---------- */
+.jy-print-bar{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  padding:8px 22px 10px;border-bottom:1px dashed var(--line);
+  background:var(--paper);
+}
+.jy-print-bar .jy-print-label{font-size:11.5px;color:var(--ink-3);letter-spacing:.02em;margin-right:2px;white-space:nowrap;}
+.jy-print-bar .jy-print-hint{font-size:11.5px;color:var(--ink-3);margin-left:2px;}
+@media (max-width:720px){
+  .jy-print-bar{padding:8px 16px 10px;gap:6px;}
+  .jy-print-bar .jy-print-hint{display:none;}
+}
+@media (max-width:600px){
+  .jy-print-bar .jy-print-btn{height:34px;padding:0 12px;}
+}
+
+/* ---------- 打印预览层（屏幕）：论坛风格的纸面 + 工具栏 ---------- */
+#jyPrintRoot{
+  position:fixed;inset:0;z-index:9999;overflow:auto;
+  background:color-mix(in srgb, var(--ink) 14%, var(--paper-2));
+  color:var(--ink);
+  font-family:var(--sans);
+}
+#jyPrintRoot *{box-sizing:border-box;}
+#jyPrintRoot .jy-print-toolbar{
+  position:sticky;top:0;z-index:2;
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:10px 16px;background:var(--paper);color:var(--ink);
+  border-bottom:1px solid var(--line);
+  box-shadow:0 2px 10px color-mix(in srgb, var(--ink) 12%, transparent);
+  font-family:var(--sans);
+}
+#jyPrintRoot .jy-print-title{font-size:14px;font-weight:600;letter-spacing:-.01em;color:var(--ink);}
+#jyPrintRoot .jy-print-tools{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto;}
+#jyPrintRoot .jy-print-go{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);}
+#jyPrintRoot .jy-print-go:hover{filter:brightness(1.06);color:var(--accent-ink);border-color:var(--accent);}
+#jyPrintRoot .jy-print-mode.is-on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);}
+#jyPrintRoot .jy-print-note{flex-basis:100%;font-size:11.5px;color:var(--ink-3);margin-top:-2px;}
+
+/* 纸张（屏幕预览）：和论坛卡片一致（纸色底、细边框、圆角、正文字体） */
+#jyPrintRoot .jy-print-sheet{
+  width:min(820px,calc(100% - 24px));margin:18px auto 40px;padding:34px 44px;
+  background:var(--paper);color:var(--ink);
+  border:1px solid var(--line);border-radius:var(--r);
+  box-shadow:0 8px 28px color-mix(in srgb, var(--ink) 16%, transparent);
+  font-family:var(--sans);font-size:14px;line-height:1.75;
+}
+.jy-p-head{border-bottom:1.5px solid var(--ink);padding-bottom:10px;margin-bottom:16px;}
+.jy-p-head h1{font-size:21px;font-weight:700;margin:0 0 4px;line-height:1.4;color:var(--ink);}
+.jy-p-meta{font-size:12px;color:var(--ink-3);}
+.jy-p-chapter{margin-top:20px;}
+.jy-p-chapter-title{font-size:16px;font-weight:700;margin:0 0 10px;padding-bottom:4px;border-bottom:1px solid var(--line);color:var(--ink);}
+.jy-p-q{margin:0 0 14px;break-inside:avoid;page-break-inside:avoid;}
+/* 题号与题干同一行；题干字号比正文（14px）大 2 个字号 → 16px */
+.jy-p-qhead{display:flex;align-items:baseline;gap:4px;flex-wrap:nowrap;}
+.jy-p-no{flex:0 0 auto;font-weight:700;color:var(--ink);font-size:16px;line-height:1.65;}
+.jy-p-type{flex:0 0 auto;color:var(--ink-3);font-size:11px;font-weight:400;line-height:1.65;margin:0 2px 0 0;white-space:nowrap;}
+.jy-p-stem{flex:1 1 auto;min-width:0;font-size:16px;line-height:1.7;font-weight:500;white-space:normal;word-break:break-word;color:var(--ink);}
+.jy-p-opts{list-style:none;margin:4px 0 2px;padding:0 0 0 1.6em;color:var(--ink-2);}
+.jy-p-opts li{padding:0;margin:1px 0;}
+.jy-p-answer{
+  margin:4px 0 0;padding:3px 8px;border-left:2px solid var(--accent);
+  background:var(--accent-soft);color:var(--ink);font-size:13px;
+  break-inside:avoid;border-radius:0 4px 4px 0;
+}
+.jy-p-ans-tag{font-weight:700;color:var(--accent);}
+.jy-p-answers{margin:14px 0 0;padding-top:8px;border-top:1px dashed var(--line-2);break-inside:auto;}
+.jy-p-answers-title{font-size:13.5px;font-weight:700;margin:0 0 6px;color:var(--ink);}
+.jy-p-ans-row{display:flex;gap:6px;font-size:12.5px;line-height:1.65;margin:1px 0;break-inside:avoid;color:var(--ink-2);}
+.jy-p-ans-no{flex:0 0 auto;font-weight:600;min-width:1.6em;color:var(--ink-3);}
+.jy-p-ans-val{flex:1 1 auto;min-width:0;word-break:break-word;}
+
+/* ---------- 打印版式（纸张） ---------- */
+@page{size:A4 portrait;margin:16mm 14mm;}
+@media print{
+  html.jy-print-open,html.jy-print-open body{
+    height:auto !important;min-height:0 !important;overflow:visible !important;background:#fff !important;
+  }
+  html.jy-print-open body > *:not(#jyPrintRoot){display:none !important;}
+  html.jy-print-open #jyPrintRoot{
+    position:static !important;inset:auto !important;display:block !important;
+    overflow:visible !important;height:auto !important;width:auto !important;
+    background:#fff !important;color:#000 !important;z-index:auto !important;
+    font-family:var(--sans) !important;
+  }
+  html.jy-print-open #jyPrintRoot .jy-print-toolbar{display:none !important;}
+  html.jy-print-open #jyPrintRoot .jy-print-sheet{
+    width:auto !important;max-width:none !important;min-height:0 !important;
+    margin:0 !important;padding:0 !important;
+    box-shadow:none !important;border:0 !important;border-radius:0 !important;
+    background:#fff !important;color:#000 !important;
+    font-size:11.5pt;line-height:1.65;
+  }
+  html.jy-print-open .jy-p-head{border-bottom-color:#000;}
+  html.jy-print-open .jy-p-head h1,
+  html.jy-print-open .jy-p-chapter-title,
+  html.jy-print-open .jy-p-no,
+  html.jy-print-open .jy-p-stem,
+  html.jy-print-open .jy-p-opts,
+  html.jy-print-open .jy-p-opts li,
+  html.jy-print-open .jy-p-ans-row,
+  html.jy-print-open .jy-p-ans-val,
+  html.jy-print-open .jy-p-answers-title{color:#000 !important;}
+  html.jy-print-open .jy-p-meta,
+  html.jy-print-open .jy-p-type,
+  html.jy-print-open .jy-p-ans-no{color:#444 !important;}
+  /* 打印时：正文 11.5pt，题干与题号放大 2 个字号 → 13.5pt */
+  html.jy-print-open .jy-p-stem{font-size:13.5pt !important;line-height:1.65;font-weight:500;}
+  html.jy-print-open .jy-p-no{font-size:13.5pt !important;line-height:1.65;}
+  html.jy-print-open .jy-p-type{font-size:9.5pt !important;line-height:1.65;}
+  html.jy-print-open .jy-p-chapter-title{border-bottom-color:#999;}
+  html.jy-print-open .jy-p-answer{
+    background:transparent !important;border-left:2px solid #000 !important;
+    color:#000 !important;border-radius:0 !important;padding:2px 0 2px 8px;
+  }
+  html.jy-print-open .jy-p-ans-tag{color:#000 !important;}
+  html.jy-print-open .jy-p-answers{border-top-color:#666;}
+  html.jy-print-open .jy-p-head{break-after:avoid;page-break-after:avoid;}
+  html.jy-print-open .jy-p-chapter{break-before:page;page-break-before:always;margin-top:0;}
+  html.jy-print-open .jy-p-head + .jy-p-chapter{break-before:auto;page-break-before:auto;}
+}
