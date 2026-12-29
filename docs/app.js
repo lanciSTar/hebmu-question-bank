@@ -2184,6 +2184,45 @@ window.__startDrill = function (ARG_BANK) {
     LIST = currentList();
     return true;
   }
+  function lazyChapterHasSelection(name){
+    const ch = lazyChapterMetaMap(currentCourse())[name];
+    if(!ch || !(Number(ch.n) > 0)) return false;
+    if(!state.types.length) return true;
+    return state.types.some(t => Number(ch.types && ch.types[t]) > 0);
+  }
+  // 开始刷题后，其余选中章节在后台逐章下载；每完成一章更新题量并保留当前题位置
+  async function lazyLoadRestInBackground(names){
+    for(const name of names){
+      const lz = currentLazy();
+      if(!lz) return;
+      if(lz.loaded && lz.loaded[name]) continue;
+      try{
+        await lz.load([name]);
+        afterLazyLoaded();
+        const cur = LIST[state.idx];
+        const prevId = cur ? cur.id : '';
+        const prevIdx = state.idx;
+        LIST = currentList();
+        let ni = prevId ? LIST.findIndex(q => q.id === prevId) : -1;
+        if(ni < 0) ni = Math.min(Math.max(0, prevIdx), Math.max(0, LIST.length - 1));
+        state.idx = ni;
+        const view = document.body.dataset.view;
+        renderChrome();
+        renderSheet();
+        if(view === 'practice'){
+          // 当前题目仍在 LIST 中时不重绘卡片，避免打断正在作答的界面
+          if(!cur || LIST[ni] !== cur) renderCard(false);
+        } else if(view === 'list'){
+          renderList();
+        } else if(view === 'setup'){
+          renderSetup();
+        }
+        save();
+      }catch(err){
+        console.error('[drills] 后台章节加载失败：' + name, err);
+      }
+    }
+  }
   async function startFromSetup(resume){
     if(lazyStartBusy) return;
     const lz = currentLazy();
@@ -2193,8 +2232,23 @@ window.__startDrill = function (ARG_BANK) {
     const wasDisabled = btn ? btn.disabled : false;
     if(btn) btn.disabled = true;
     try {
-      await ensureLazyForStart();
-      startPractice(resume);
+      if(resume){
+        await ensureLazyForStart();
+        startPractice(true);
+        return;
+      }
+      const names = lazySelectionNames();
+      const need = names.filter(name => !(lz.loaded && lz.loaded[name]));
+      if(!need.length){ startPractice(false); return; }
+      // 先加载第一个能匹配所选题型的章节，立即开始刷题；其余选中章节在后台逐章继续下载
+      let first = need.find(name => lazyChapterHasSelection(name));
+      if(!first) first = need[0];
+      await lz.load([first]);
+      afterLazyLoaded();
+      LIST = currentList();
+      const rest = need.filter(name => name !== first);
+      startPractice(false);
+      if(rest.length) lazyLoadRestInBackground(rest);
     } catch (err) {
       console.error('[drills] 章节题库加载失败', err);
       try { alert('章节题库加载失败：' + ((err && err.message) || err)); } catch(e){}
