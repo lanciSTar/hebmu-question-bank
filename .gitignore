@@ -8,3 +8,4 @@ _ext_backup_*/
 _ziptest_ext/
 *.log
 node_modules/
+docs/lazy/

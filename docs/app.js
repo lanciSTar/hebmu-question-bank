@@ -69,6 +69,32 @@ window.__startDrill = function (ARG_BANK) {
     return COURSES.find(c => c.id === state.courseId) || COURSES[0];
   }
 
+  /* ---------- 按章节懒加载（元数据优先） ----------
+   * 只有课程对象带 __lazy 时才启用；原有题库（整包 questions）行为完全不变。
+   * __lazy: { active, chapters:[{name,n,types,parts}], groups:{}, loaded:{章节名:true},
+   *           load(names): Promise<void> } 由外部加载器提供并负责把题目并入 course.questions。
+   */
+  function lazyOf(course){
+    const lz = course && course.__lazy;
+    return lz && lz.active ? lz : null;
+  }
+  function currentLazy(){
+    return lazyOf(currentCourse());
+  }
+  function lazyMetaTotal(course){
+    const lz = lazyOf(course);
+    if(!lz) return (course && course.questions ? course.questions.length : 0);
+    if(Array.isArray(course.chapters) && course.chapters.length){
+      return course.chapters.reduce((sum, ch) => sum + (Number(ch.n) || 0), 0);
+    }
+    return Number(course.count) || 0;
+  }
+  function lazyChapterMetaMap(course){
+    const map = {};
+    ((course && course.chapters) || []).forEach(ch => { if(ch && ch.name != null) map[ch.name] = ch; });
+    return map;
+  }
+
   // 稳定键：只给解析 / 新增题 / 提交用，不替代旧 id
   function hash64(str){
     let h1 = 0x811c9dc5, h2 = 0xc2b2ae35;
@@ -224,19 +250,29 @@ window.__startDrill = function (ARG_BANK) {
 
   function rebuildMeta(){
     CHAPS = [];
+    GROUPS = {};
+    byCh = {};
+    const lz = currentLazy();
+    if(lz){
+      // 懒加载：目录/题量/题型来自轻量元数据；题目只放已下载的章节
+      const c = currentCourse();
+      (c.chapters || []).forEach(ch => CHAPS.push({ name: ch.name, n: Number(ch.n) || 0 }));
+      GROUPS = Object.assign({}, c.groups || {});
+      CHAPS.forEach(ch => { byCh[ch.name] = []; });
+      QS.forEach(q => { (byCh[q.ch] = byCh[q.ch] || []).push(q); });
+      return;
+    }
     const order = [];
     for(const q of QS) if(!order.includes(q.ch)) order.push(q.ch);
     order.forEach(name => CHAPS.push({ name, n: QS.filter(q => q.ch === name).length }));
-    GROUPS = {};
     QS.forEach(q => { GROUPS[q.t] = (GROUPS[q.t] || 0) + 1; });
-    byCh = {};
     CHAPS.forEach(ch => { byCh[ch.name] = []; });
     QS.forEach(q => { (byCh[q.ch] = byCh[q.ch] || []).push(q); });
   }
 
   function courseTotal(course){
     if(!course) return 0;
-    if(course.id === state.courseId) return QS.length;
+    if(course.id === state.courseId) return lazyOf(course) ? lazyMetaTotal(course) : QS.length;
     return (course.questions || []).length + addsOf(course.id).length;
   }
 
@@ -245,6 +281,10 @@ window.__startDrill = function (ARG_BANK) {
     state.courseId = c.id;
     QS = (c.questions || []).slice();
     QS.forEach(q => { if(!q.k) q.k = qkeyOf(q); normalizeQuestion(q); });
+    // 懒加载分片会带回原始整包顺序 __ord；合并多章节后恢复原来的题目顺序
+    if(lazyOf(c) && QS.length && QS.some(q => q.__ord != null)){
+      QS.sort((a, b) => (Number(a.__ord) || 0) - (Number(b.__ord) || 0));
+    }
     // 本机新增的题合并进来；不写回 course.questions，避免重复合并
     for(const a of addsOf(c.id)){
       QS.push({
@@ -388,7 +428,7 @@ window.__startDrill = function (ARG_BANK) {
   function ratingOf(q){ const r = state.ratings[q.id]; return (r===0||r===1||r===2) ? r : -1; }
 
   function counts(){
-    const total = QS.length;
+    const total = currentLazy() ? lazyMetaTotal(currentCourse()) : QS.length;
     const done = QS.filter(q => ratingOf(q) === 2).length;
     const fuzzy = QS.filter(q => ratingOf(q) === 1).length;
     const bad = QS.filter(q => ratingOf(q) === 0).length;
@@ -559,11 +599,14 @@ window.__startDrill = function (ARG_BANK) {
       rail.appendChild(box);
 
       if (isCur) {
-        if (!kw || hit('全部章节')) mkChapter(box, '全部章节', QS.length, answeredOf(QS), true);
+        const isLazyCur = !!currentLazy();
+        const metaCh = isLazyCur ? lazyChapterMetaMap(course) : null;
+        if (!kw || hit('全部章节')) mkChapter(box, '全部章节', isLazyCur ? lazyMetaTotal(course) : QS.length, answeredOf(QS), true);
         const list = kw ? chapterHits : chapters;
         list.forEach((ch) => {
           const qs = byCh[ch.name] || [];
-          mkChapter(box, ch.name, qs.length, answeredOf(qs), false);
+          const totalForCh = isLazyCur ? (Number((metaCh[ch.name] || ch).n) || qs.length) : qs.length;
+          mkChapter(box, ch.name, totalForCh, answeredOf(qs), false);
         });
       } else {
         const list = kw ? chapterHits : chapters.slice(0, 40);
@@ -1097,7 +1140,43 @@ window.__startDrill = function (ARG_BANK) {
     return sortByType(QS);
   }
 
+  // 懒加载章节并入后刷新当前课程数据（题目、题型、章节统计）
+  function afterLazyLoaded(){
+    setCourse(state.courseId);
+    try{
+      const pb = currentCourse();
+      window.__JY_PRINT_BANK__ = {
+        id: pb.id || 'main', name: pb.name || '题库',
+        chapters: pb.chapters || [], questions: QS.slice()
+      };
+      window.dispatchEvent(new CustomEvent('jy-bank-ready'));
+    }catch(e){}
+  }
+
   function showList(kind, chapter){
+    const lz = currentLazy();
+    if(lz){
+      let need;
+      if(kind === 'chapter') need = chapter ? [chapter] : [];
+      else need = ((currentCourse().chapters || []).map(ch => ch.name));
+      need = need.filter(name => !(lz.loaded && lz.loaded[name]));
+      if(need.length){
+        const seq = (showList._seq = (showList._seq || 0) + 1);
+        lz.load(need).then(() => {
+          if(seq !== showList._seq) return;
+          afterLazyLoaded();
+          applyListState(kind, chapter);
+        }).catch(err => {
+          console.error('[drills] 章节题库加载失败', err);
+          try { alert('章节题库加载失败：' + ((err && err.message) || err)); } catch(e){}
+        });
+        return;
+      }
+    }
+    applyListState(kind, chapter);
+  }
+
+  function applyListState(kind, chapter){
     document.body.dataset.drawer = '';
     state.listKind = kind;
     state.chapters = chapter ? [chapter] : [];
@@ -1948,14 +2027,49 @@ window.__startDrill = function (ARG_BANK) {
 
   // 两个维度的交叉计数：章节数按已选题型算，题型数按已选章节算
   function chapterCount(name){
+    if(currentLazy()){
+      const ch = lazyChapterMetaMap(currentCourse())[name];
+      if(!ch) return 0;
+      if(!state.types.length) return Number(ch.n) || 0;
+      const types = ch.types || {};
+      return state.types.reduce((sum, t) => sum + (Number(types[t]) || 0), 0);
+    }
     let arr = QS.filter(q => q.ch === name);
     if(state.types.length) arr = arr.filter(q => state.types.includes(q.t));
     return arr.length;
   }
   function typeCount(name){
+    if(currentLazy()){
+      const c = currentCourse();
+      if(!state.chapters.length) return Number((c.groups || {})[name]) || 0;
+      const map = lazyChapterMetaMap(c);
+      return state.chapters.reduce((sum, chName) => {
+        const ch = map[chName];
+        return sum + (ch && ch.types ? (Number(ch.types[name]) || 0) : 0);
+      }, 0);
+    }
     let arr = QS.filter(q => q.t === name);
     if(state.chapters.length) arr = arr.filter(q => state.chapters.includes(q.ch));
     return arr.length;
+  }
+
+  // 懒加载下的选题数量：不依赖题目是否已下载，用元数据的章节/题型交叉计数
+  function lazyPickedCount(){
+    const c = currentCourse();
+    const map = lazyChapterMetaMap(c);
+    const chapters = state.chapters.length ? state.chapters : (c.chapters || []).map(ch => ch.name);
+    let n = 0;
+    chapters.forEach(name => {
+      const ch = map[name];
+      if(!ch) return;
+      if(!state.types.length) n += Number(ch.n) || 0;
+      else state.types.forEach(t => { n += Number(ch.types && ch.types[t]) || 0; });
+    });
+    const from = Math.max(1, Number(state.rangeFrom) || 0);
+    const to = Math.max(0, Number(state.rangeTo) || 0);
+    if(from <= 1 && !to) return n;
+    const end = to > 0 ? Math.min(to, n) : n;
+    return Math.max(0, end - from + 1);
   }
 
   function pickedList(){
@@ -2018,7 +2132,7 @@ window.__startDrill = function (ARG_BANK) {
     $('chHint').textContent = state.chapters.length ? '已选 ' + state.chapters.length + ' 章' : '已选全部';
     $('typeHint').textContent = state.types.length ? '已选 ' + state.types.length + ' 种' : '已选全部';
 
-    const n = pickedList().length;
+    const n = currentLazy() ? lazyPickedCount() : pickedList().length;
     $('pickCount').textContent = n;
     const rangeOn = state.rangeFrom > 1 || state.rangeTo > 0;
     $('pickNote').textContent = n ? (rangeOn ? ' · 已按题号范围截取' : '') : ' · 至少选一项';
@@ -2055,8 +2169,43 @@ window.__startDrill = function (ARG_BANK) {
     refresh(true);
   }
 
-  $('btnStart').addEventListener('click', () => startPractice(false));
-  $('btnResume').addEventListener('click', () => startPractice(true));
+  let lazyStartBusy = false;
+  function lazySelectionNames(){
+    const c = currentCourse();
+    return state.chapters.length ? state.chapters.slice() : (c.chapters || []).map(ch => ch.name);
+  }
+  async function ensureLazyForStart(){
+    const lz = currentLazy();
+    if(!lz) return false;
+    const need = lazySelectionNames().filter(name => !(lz.loaded && lz.loaded[name]));
+    if(!need.length) return true;
+    await lz.load(need);
+    afterLazyLoaded();
+    LIST = currentList();
+    return true;
+  }
+  async function startFromSetup(resume){
+    if(lazyStartBusy) return;
+    const lz = currentLazy();
+    if(!lz){ startPractice(resume); return; }
+    lazyStartBusy = true;
+    const btn = $('btnStart');
+    const wasDisabled = btn ? btn.disabled : false;
+    if(btn) btn.disabled = true;
+    try {
+      await ensureLazyForStart();
+      startPractice(resume);
+    } catch (err) {
+      console.error('[drills] 章节题库加载失败', err);
+      try { alert('章节题库加载失败：' + ((err && err.message) || err)); } catch(e){}
+      if(btn) btn.disabled = wasDisabled;
+      if(document.body.dataset.view === 'setup') renderSetup();
+    } finally {
+      lazyStartBusy = false;
+    }
+  }
+  $('btnStart').addEventListener('click', () => startFromSetup(false));
+  $('btnResume').addEventListener('click', () => startFromSetup(true));
   $('btnSetup').addEventListener('click', showSetup);
 
   /* ---------- 07 api · 预留扩展点 ---------- */
